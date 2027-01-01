@@ -1,0 +1,25 @@
+[package]
+name = "ac6-teamattack"
+description = "Armored Core 6 enemies attack without waiting their turn. Loaded by me3"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+name = "ac6_teamattack"
+crate-type = ["cdylib"]
+
+[target.'cfg(windows)'.dependencies]
+from-singleton = "3"
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Panics must unwind: the mod catches and logs them instead of taking the game down.
+[profile.release]
+panic = "unwind"
+strip = "debuginfo"

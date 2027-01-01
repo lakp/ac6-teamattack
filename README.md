@@ -1,0 +1,54 @@
+# ac6-teamattack
+
+Enemies in Armored Core VI: Fires of Rubicon no longer wait their turn to attack.
+
+In the unmodded game, most enemies in a group hold their fire while a few of them attack. This mod sets that limit,
+`TeamAttackEffectivity`, to 0 for every enemy, including those that other mods or patches add.
+
+It is a DLL loaded by [me3](https://github.com/garyttierney/me3), for Windows or for Proton on Linux. It only changes the
+running game: `regulation.bin` and your save stay as they are, and without the mod everything is as before.
+
+## Installing
+
+1. Install [me3](https://github.com/garyttierney/me3).
+2. Unzip the mod anywhere and keep its files together.
+3. Launch the profile from that folder:
+
+   ```bash
+   me3 launch -p ac6-teamattack.me3
+   ```
+
+To use it with other mods, add the DLL to your own profile:
+
+```toml
+[[natives]]
+path = 'ac6_teamattack.dll'
+```
+
+The profile uses your normal save. me3 keeps the game offline unless a profile says otherwise.
+
+## If something goes wrong
+
+The mod writes `ac6-teamattack.log`, next to the DLL, only if there is an error. If there is no such file and enemies still
+take turns, check that me3 loaded the DLL.
+
+A patch of the game can change how its data is laid out. The mod then changes nothing, says so in the log, and needs an
+update.
+
+## For developers
+
+Building needs a stable Rust toolchain and mingw-w64 (`gcc-mingw-w64-x86-64` on Debian and Ubuntu).
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+```
+
+| Command | Does |
+|---|---|
+| `cargo test` | Tests what finds the values, on Linux |
+| `cargo dll` | Builds the DLL |
+| `tools/package.sh` | Builds the DLL and zips it for a release into `target/` |
+
+Once a second, the mod looks up the table `NpcThinkParam` in the game's `CSRegulationManager` and sets the byte at 0x54 of
+every row to 0. It has to repeat this, since the game drops its tables at the title screen and loads them again. The offset
+belongs to version 9 of the table's layout, which the mod checks first. It hooks nothing and changes no code.
