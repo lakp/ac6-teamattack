@@ -1,4 +1,4 @@
-//! Finds `TeamAttackEffectivity` in the param tables of the running game.
+//! Sets `TeamAttackEffectivity` to 0 in the param tables of the running game.
 
 use std::fmt;
 
@@ -9,9 +9,13 @@ const LAYOUT: u16 = 9;
 /// members of a team attack at the same time.
 const EFFECTIVITY: u64 = 0x54;
 
-/// Reads from an address space. They fail, instead of faulting, where nothing can be read.
+/// An address space. Reads and writes fail, instead of faulting, where there is no memory for them.
 pub trait Memory {
     fn read(&self, address: u64, buffer: &mut [u8]) -> bool;
+
+    /// # Safety
+    /// Whatever uses the memory must tolerate the change.
+    unsafe fn write(&mut self, address: u64, data: &[u8]) -> bool;
 
     fn bytes(&self, address: u64, len: usize) -> Option<Vec<u8>> {
         let mut buffer = vec![0; len];
@@ -26,32 +30,34 @@ pub trait Memory {
     }
 }
 
-/// The table has another layout than the one this mod knows, so the offset may belong to something else.
 #[derive(Debug, PartialEq, Eq)]
-pub struct UnknownLayout(u16);
+pub enum Error {
+    /// The table is not there, or the game is loading or freeing it right now.
+    NotReady,
+    /// The table has this version of its layout, in which the offset may belong to something else.
+    UnknownLayout(u16),
+}
 
-impl fmt::Display for UnknownLayout {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self(found) = self;
-        write!(
-            f,
-            "{TABLE} has layout version {found}, but only {LAYOUT} is known. Enemies were left unchanged, \
-             this version of the game needs an update of the mod"
-        )
+        match self {
+            Self::NotReady => write!(f, "{TABLE} could not be found or changed, so enemies still take turns"),
+            Self::UnknownLayout(found) => write!(
+                f,
+                "{TABLE} has layout version {found}, but only {LAYOUT} is known. Enemies were left unchanged, \
+                 this version of the game needs an update of the mod"
+            ),
+        }
     }
 }
 
-/// Addresses of every `TeamAttackEffectivity` that is not 0. `None` while the table is not loaded.
-pub fn nonzero(memory: &impl Memory, manager: u64) -> Result<Option<Vec<u64>>, UnknownLayout> {
-    let Some(table) = find(memory, manager) else {
-        return Ok(None);
-    };
-    let Some(header) = memory.bytes(table, 0xC) else {
-        return Ok(None);
-    };
+/// Sets every `TeamAttackEffectivity` to 0.
+pub fn clear(memory: &mut impl Memory, manager: u64) -> Result<(), Error> {
+    let table = find(memory, manager).ok_or(Error::NotReady)?;
+    let header = memory.bytes(table, 0xC).ok_or(Error::NotReady)?;
     match u16_at(&header, 0x8) {
-        LAYOUT => Ok(read(memory, table, u16_at(&header, 0xA))),
-        other => Err(UnknownLayout(other)),
+        LAYOUT => clear_rows(memory, table, u16_at(&header, 0xA)).ok_or(Error::NotReady),
+        other => Err(Error::UnknownLayout(other)),
     }
 }
 
@@ -80,26 +86,24 @@ fn has_name(memory: &impl Memory, table: u64) -> bool {
 }
 
 /// The index at +0x40 has 0x18 bytes for each row, with the offset of its data at +0x8.
-fn read(memory: &impl Memory, table: u64, rows: u16) -> Option<Vec<u64>> {
+fn clear_rows(memory: &mut impl Memory, table: u64, rows: u16) -> Option<()> {
     /// Far more than the table has. A bigger one is being loaded or freed right now.
     const LARGEST: u64 = 0x200_0000;
     let index = memory.bytes(table + 0x40, usize::from(rows) * 0x18)?;
     let offsets: Vec<_> = index.as_chunks::<0x18>().0.iter().map(|row| u64_at(row, 0x8)).collect();
-    let Some(last) = offsets.iter().max() else {
-        return Some(Vec::new());
-    };
-    if *last > LARGEST {
+    let last = offsets.iter().copied().max().unwrap_or(0);
+    if last > LARGEST {
         return None;
     }
     // All at once, since this runs every second and each read is a call to the system.
     let data = memory.bytes(table, (last + EFFECTIVITY + 1) as usize)?;
-    let fields = offsets.iter().map(|offset| offset + EFFECTIVITY);
-    Some(
-        fields
-            .filter(|at| data[*at as usize] != 0)
-            .map(|at| table + at)
-            .collect(),
-    )
+    for field in offsets.iter().map(|offset| offset + EFFECTIVITY) {
+        // SAFETY: the field goes from 0 to 100, so 0 is as valid as what was there.
+        if data[field as usize] != 0 && !unsafe { memory.write(table + field, &[0]) } {
+            return None;
+        }
+    }
+    Some(())
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> u16 {
@@ -120,19 +124,36 @@ mod tests {
     const ROWS_AT: usize = 0x400;
     const ROW: usize = 0x1A0;
 
-    struct Fake(Vec<u8>);
+    struct Fake {
+        bytes: Vec<u8>,
+        read_only: bool,
+    }
 
     impl Memory for Fake {
         fn read(&self, address: u64, buffer: &mut [u8]) -> bool {
             let start = address.checked_sub(BASE).map(|start| start as usize);
-            let source = start.and_then(|start| self.0.get(start..start.checked_add(buffer.len())?));
+            let source = start.and_then(|start| self.bytes.get(start..start.checked_add(buffer.len())?));
             source.map(|source| buffer.copy_from_slice(source)).is_some()
+        }
+
+        unsafe fn write(&mut self, address: u64, data: &[u8]) -> bool {
+            if !self.read_only {
+                self.put((address - BASE) as usize, data);
+            }
+            !self.read_only
         }
     }
 
     impl Fake {
+        fn empty(size: usize) -> Self {
+            Self {
+                bytes: vec![0; size],
+                read_only: false,
+            }
+        }
+
         fn put(&mut self, at: usize, data: &[u8]) {
-            self.0[at..at + data.len()].copy_from_slice(data);
+            self.bytes[at..at + data.len()].copy_from_slice(data);
         }
 
         fn put_pointer(&mut self, at: usize, to: usize) {
@@ -148,7 +169,7 @@ mod tests {
 
         /// A manager with two tables, of which the second is the one wanted. All other bytes of a row are 0xFF.
         fn new(rows: &[(u32, u8)]) -> Self {
-            let mut fake = Self(vec![0; 0x4000]);
+            let mut fake = Self::empty(0x4000);
             fake.put_pointer(0x18, 0x100);
             fake.put_pointer(0x20, 0x110);
             fake.put_pointer(0x100, 0x200);
@@ -167,63 +188,52 @@ mod tests {
             }
             fake
         }
-
-        /// What the mod does once a second. Returns how many values it changed.
-        fn apply(&mut self) -> Option<usize> {
-            let found = nonzero(self, BASE).unwrap()?;
-            for address in &found {
-                self.put((address - BASE) as usize, &[0]);
-            }
-            Some(found.len())
-        }
     }
 
     #[test]
     fn changes_every_row_and_nothing_else() {
         // A walker, an AC, a row that is 0 already, and one from another mod.
         let ids = [30_000_000, 10_200_000, 51_000_000, 4_000_000_000];
-        let row = |value| move |id| (id, value);
         let mut fake = Fake::new(&[(ids[0], 70), (ids[1], 25), (ids[2], 0), (ids[3], 100)]);
-        assert_eq!(fake.apply(), Some(3));
-        let expected = Fake::new(&ids.map(row(0)));
-        assert!(fake.0 == expected.0, "bytes other than the field changed");
-        assert_eq!(fake.apply(), Some(0));
-    }
-
-    #[test]
-    fn follows_the_table_when_it_is_loaded_again() {
-        let mut fake = Fake::new(&[(1, 70)]);
-        assert_eq!(fake.apply(), Some(1));
-        fake.put(0x18, &[0; 16]);
-        assert_eq!(fake.apply(), None);
-        fake = Fake::new(&[(1, 70), (2, 70)]);
-        assert_eq!(fake.apply(), Some(2));
+        assert_eq!(clear(&mut fake, BASE), Ok(()));
+        let expected = Fake::new(&ids.map(|id| (id, 0)));
+        assert!(fake.bytes == expected.bytes, "bytes other than the field changed");
+        // There is nothing left to write.
+        fake.read_only = true;
+        assert_eq!(clear(&mut fake, BASE), Ok(()));
     }
 
     #[test]
     fn refuses_another_layout() {
         let mut fake = Fake::new(&[(1, 70)]);
         fake.put(TABLE_AT + 0x8, &[10]);
-        let error = nonzero(&fake, BASE).unwrap_err();
-        assert_eq!(error, UnknownLayout(10));
+        let before = fake.bytes.clone();
+        let error = clear(&mut fake, BASE).unwrap_err();
+        assert_eq!(error, Error::UnknownLayout(10));
         assert!(error.to_string().contains("layout version 10, but only 9 is known"));
+        assert!(fake.bytes == before);
     }
 
     #[test]
-    fn treats_anything_unreadable_as_not_loaded() {
-        assert_eq!(nonzero(&Fake(Vec::new()), BASE), Ok(None));
+    fn is_not_ready_while_anything_is_out_of_reach() {
+        let not_ready = |mut fake: Fake, why| assert_eq!(clear(&mut fake, BASE), Err(Error::NotReady), "{why}");
+        not_ready(Fake::empty(0), "no memory");
+        not_ready(Fake::empty(0x100), "no tables");
         let mut other = Fake::new(&[(1, 70)]);
         other.put(0x700, b"X");
-        assert_eq!(nonzero(&other, BASE), Ok(None), "no table of that name");
+        not_ready(other, "no table of that name");
         for offset in [0x10_0000, u64::MAX] {
             let mut broken = Fake::new(&[(1, 70)]);
             broken.put(TABLE_AT + 0x48, &offset.to_le_bytes());
-            assert_eq!(nonzero(&broken, BASE), Ok(None), "row at {offset:#x}");
+            not_ready(broken, "a row outside of the table");
         }
+        let mut fixed = Fake::new(&[(1, 70)]);
+        fixed.read_only = true;
+        not_ready(fixed, "no writing");
     }
 
     #[test]
     fn accepts_a_table_without_rows() {
-        assert_eq!(nonzero(&Fake::new(&[]), BASE), Ok(Some(Vec::new())));
+        assert_eq!(clear(&mut Fake::new(&[]), BASE), Ok(()));
     }
 }

@@ -26,30 +26,22 @@ impl Memory for Process {
         };
         ok != 0 && done == buffer.len()
     }
-}
 
-impl Process {
-    /// Sets a byte to 0. Returns false, without faulting, if it is not writable.
-    ///
-    /// # Safety
-    /// The game must tolerate the change.
-    pub unsafe fn clear(&self, address: u64) -> bool {
+    unsafe fn write(&mut self, address: u64, data: &[u8]) -> bool {
         let mut done = 0;
-        // SAFETY: the source is valid for reads of one byte. The system checks `address`.
+        // SAFETY: `data` is valid for reads of its length. The system checks `address`.
         let ok = unsafe {
             WriteProcessMemory(
                 GetCurrentProcess(),
                 address as *const _,
-                (&raw const ZERO).cast(),
-                1,
+                data.as_ptr().cast(),
+                data.len(),
                 &mut done,
             )
         };
-        ok != 0 && done == 1
+        ok != 0 && done == data.len()
     }
 }
-
-static ZERO: u8 = 0;
 
 /// Address of the object that holds the param tables, once the game has made it.
 ///
