@@ -55,7 +55,7 @@ belongs to version 9 of the table's layout, which the mod checks first. It hooks
 
 ## Credits
 
-- [Nexus Mods: Armored Core VI mod 269](https://www.nexusmods.com/armoredcore6firesofrubicon/mods/269)
+- [Mod 269 on Nexus Mods](https://www.nexusmods.com/armoredcore6firesofrubicon/mods/269) by cbundy99
 - How the param tables lie in memory was learned from
   [The Grand Archives' Cheat Engine table](https://github.com/The-Grand-Archives/ARMORED-CORE-VI-CT-TGA) (GPL-3.0).
 - The layout of `NpcThinkParam` was learned from [Paramdex](https://github.com/soulsmods/Paramdex) and
