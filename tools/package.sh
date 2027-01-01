@@ -13,7 +13,6 @@ path = f"target/{name}-{version}.zip"
 with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
     z.write("target/x86_64-pc-windows-gnu/release/ac6_teamattack.dll", f"{name}/ac6_teamattack.dll")
     z.write(f"dist/{name}.me3", f"{name}/{name}.me3")
-    for document in ("README.md", "NOTICE.md"):
-        z.write(document, f"{name}/{document}")
+    z.write("README.md", f"{name}/README.md")
 print("wrote", path)
 PY

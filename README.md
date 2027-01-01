@@ -52,3 +52,11 @@ rustup target add x86_64-pc-windows-gnu
 Once a second, the mod looks up the table `NpcThinkParam` in the game's `CSRegulationManager` and sets the byte at 0x54 of
 every row to 0. It has to repeat this, since the game drops its tables at the title screen and loads them again. The offset
 belongs to version 9 of the table's layout, which the mod checks first. It hooks nothing and changes no code.
+
+## Credits
+
+- [Nexus Mods: Armored Core VI mod 269](https://www.nexusmods.com/armoredcore6firesofrubicon/mods/269)
+- How the param tables lie in memory was learned from
+  [The Grand Archives' Cheat Engine table](https://github.com/The-Grand-Archives/ARMORED-CORE-VI-CT-TGA) (GPL-3.0).
+- The layout of `NpcThinkParam` was learned from [Paramdex](https://github.com/soulsmods/Paramdex) and
+  [Smithbox](https://github.com/vawser/Smithbox).
