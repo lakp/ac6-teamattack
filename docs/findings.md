@@ -24,10 +24,11 @@ Times are in seconds after me3 loaded the DLL. They were about the same in all l
 | At the end | `STEP_Finish` runs, and the table is gone |
 
 - **Seen:** there is no earlier table that gets replaced. A change in the first call of `STEP_Idle` lasted until the game closed,
-  in 3 of 3 launches.
+  in 4 of 4 launches.
 - **Seen:** `CSRegulationManager` is an `FD4Singleton`, not an `FD4DerivedSingleton`.
-- `TitleStep::STEP_BeginTitle` never ran. me3 skips the logos by default, by giving `STEP_BeginLogo` the function of the step
-  after it. So do not rely on these two. `CSRegulationStep` has nothing to do with that.
+- **Seen:** `TitleStep::STEP_BeginTitle` only runs if the logos are shown, at 10 s. me3 skips them by default, by giving
+  `STEP_BeginLogo` the function of the step after it. So do not rely on these two. `CSRegulationStep` has nothing to do with
+  that: the change in `STEP_Idle` came before the logos and lasted, both with and without them.
 
 ## What we tried
 
