@@ -5,7 +5,8 @@ Learned while making 1.1.0, in January 2027. "Seen" means logged in the running 
 ## The table is loaded once
 
 - **Seen:** the game loads `NpcThinkParam` at launch and keeps it until it closes. It was not replaced or reset in a run of
-  8.5 minutes that went back to the title screen, nor in a run of 2 minutes in which the mod changed it once.
+  8.5 minutes that went back to the title screen, nor in one of 6 minutes, also
+  with the title screen in between, in which the mod changed it once.
 - **Seen:** the layout has version 9. There were 1178 rows, and `TeamAttackEffectivity` was not 0 in 616 of them.
 - Version 1.0.0 repeated its change every second, because we believed that the title screen reloads the tables. It does not.
 
@@ -37,7 +38,7 @@ Times are in seconds after me3 loaded the DLL. They were about the same in all l
 | Look for the table from the start (`cb09a3b`) | Failed in the game, see below |
 | Wait for the window and 5 seconds, then change the table (`53216c7`) | Works, but 5 seconds is a guess |
 | Hook `STEP_Idle`, change the table, and remove the hook (`c5443fb`) | Works, and enemies attack together. But it needs unsafe code on the game's thread, and the name of a step |
-| Try every 5 seconds until the change is made, at most 5 times (1.1.0) | The least code. Does not depend on whether me3 skips the logos. The game has 25 seconds to load the table, and took 4.5 |
+| Try every 5 seconds until the change is made, at most 5 times (1.1.0) | Works at the first try, and enemies attack together. The least code. Does not depend on whether me3 skips the logos. The game has 25 seconds to load the table, and took 4.5 |
 
 `cb09a3b` failed since it used `from_singleton::find::derived_singletons`, which only finds the other kind of singleton.
 `from_singleton::map` finds both, but keeps the result of its first scan, so only call it once the game has started.
