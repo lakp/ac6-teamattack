@@ -1,6 +1,7 @@
-//! Entry point, and the thread that sets the mod up.
+//! Entry point, and the thread that does the work.
 
-use crate::{hook, process};
+use crate::params::{self, Error};
+use crate::process::{self, Process};
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -21,7 +22,7 @@ extern "system" fn DllMain(module: *mut c_void, reason: u32, _reserved: *mut c_v
     1
 }
 
-/// Sets the mod up. The log only exists if there was an error, and the game goes on without the mod then.
+/// Runs the mod. The log only exists if that ended with an error, and the game goes on without the mod then.
 fn start(module: usize) {
     let Some(log) = path_of(module).map(|dll| dll.with_file_name("ac6-teamattack.log")) else {
         return;
@@ -34,25 +35,38 @@ fn start(module: usize) {
     let on_panic = report.clone();
     std::panic::set_hook(Box::new(move |panic| on_panic(&panic.to_string())));
     if let Err(error) = run() {
-        report(&error);
+        report(&error.to_string());
     }
 }
 
-/// Hooks the game, and waits until the enemies have been changed for the first time. The hook does the rest.
-fn run() -> Result<(), String> {
+/// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
+fn run() -> Result<(), Error> {
     /// What the game needs to set itself up once it has a window.
     const SETUP: Duration = Duration::from_secs(5);
-    /// How long the game can take to get a window, and then to load the enemies.
+    const INTERVAL: Duration = Duration::from_secs(1);
+    /// By then, the enemies should have been changed.
     const PATIENCE: Duration = Duration::from_secs(300);
     let start = Instant::now();
+    let late = || start.elapsed() > PATIENCE;
     while !process::has_window() {
-        if start.elapsed() > PATIENCE {
-            return Err("The game has no window, so enemies still take turns".into());
+        if late() {
+            return Err(Error::NotReady);
         }
-        sleep(Duration::from_secs(1));
+        sleep(INTERVAL);
     }
     sleep(SETUP);
-    hook::install()?.wait(PATIENCE)
+    let mut changed = false;
+    loop {
+        let manager = process::param_manager().ok_or(Error::NotReady);
+        match manager.and_then(|manager| params::clear(&mut Process, manager)) {
+            // The second time in a row is for what the game was still loading at the first.
+            Ok(()) if changed => return Ok(()),
+            Ok(()) => changed = true,
+            Err(Error::NotReady) if !late() => changed = false,
+            Err(error) => return Err(error),
+        }
+        sleep(INTERVAL);
+    }
 }
 
 fn path_of(module: usize) -> Option<PathBuf> {

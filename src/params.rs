@@ -8,8 +8,6 @@ const LAYOUT: u16 = 9;
 /// Offset of `TeamAttackEffectivity` in a row. It is one byte, from 0 to 100. The higher it is, the fewer
 /// members of a team attack at the same time.
 const EFFECTIVITY: u64 = 0x54;
-/// Length of what is read of the table's header. It has the layout version at +0x8 and the number of rows at +0xA.
-const HEADER: usize = 0xC;
 
 /// An address space. Reads and writes fail, instead of faulting, where there is no memory for them.
 pub trait Memory {
@@ -53,67 +51,26 @@ impl fmt::Display for Error {
     }
 }
 
-/// A table that was cleared, and how to tell it from one that the game has loaded since.
-pub struct Cleared {
-    /// Position in the manager's list.
-    position: u64,
-    table: u64,
-    header: Vec<u8>,
-    /// Address of a field that was not 0 before. The game can load a table to where the last one was, and then this
-    /// is not 0 again.
-    changed: Option<u64>,
-}
-
-impl Cleared {
-    fn is_current(&self, memory: &impl Memory, manager: u64) -> bool {
-        let entry = memory.pointer(manager + 0x18).map(|begin| begin + 8 * self.position);
-        let table = entry.and_then(|entry| data_of(memory, memory.pointer(entry)?));
-        table == Some(self.table)
-            && memory.bytes(self.table, HEADER).as_ref() == Some(&self.header)
-            && self.changed.is_none_or(|field| memory.bytes(field, 1) == Some(vec![0]))
-    }
-}
-
-/// Sets every `TeamAttackEffectivity` to 0 if the game has loaded the table since `last`. Costs next to nothing if not.
-pub fn clear_if_loaded(memory: &mut impl Memory, manager: u64, last: &mut Option<Cleared>) -> Result<(), Error> {
-    if !last.as_ref().is_some_and(|last| last.is_current(memory, manager)) {
-        *last = Some(clear(memory, manager)?);
-    }
-    Ok(())
-}
-
 /// Sets every `TeamAttackEffectivity` to 0.
-fn clear(memory: &mut impl Memory, manager: u64) -> Result<Cleared, Error> {
-    let (position, table) = find(memory, manager).ok_or(Error::NotReady)?;
-    let header = memory.bytes(table, HEADER).ok_or(Error::NotReady)?;
+pub fn clear(memory: &mut impl Memory, manager: u64) -> Result<(), Error> {
+    let table = find(memory, manager).ok_or(Error::NotReady)?;
+    let header = memory.bytes(table, 0xC).ok_or(Error::NotReady)?;
     match u16_at(&header, 0x8) {
-        LAYOUT => {
-            let changed = clear_rows(memory, table, u16_at(&header, 0xA)).ok_or(Error::NotReady)?;
-            Ok(Cleared {
-                position,
-                table,
-                header,
-                changed,
-            })
-        }
+        LAYOUT => clear_rows(memory, table, u16_at(&header, 0xA)).ok_or(Error::NotReady),
         other => Err(Error::UnknownLayout(other)),
     }
 }
 
-/// Position of the table in the manager's list, and address of its data. The list is a vector of pointers at +0x18.
-fn find(memory: &impl Memory, manager: u64) -> Option<(u64, u64)> {
+/// Address of the table's data. The manager has a vector of pointers to tables at +0x18.
+fn find(memory: &impl Memory, manager: u64) -> Option<u64> {
     const MOST: u64 = 4096;
     let begin = memory.pointer(manager + 0x18)?;
     let end = memory.pointer(manager + 0x20)?;
     let size = end.checked_sub(begin).filter(|size| *size <= 8 * MOST)?;
     let list = memory.bytes(begin, size as usize)?;
-    let tables = list.as_chunks::<8>().0.iter().map(|p| u64::from_le_bytes(*p));
-    let (position, table) = tables.enumerate().find(|(_, table)| has_name(memory, *table))?;
-    Some((position as u64, data_of(memory, table)?))
-}
-
-fn data_of(memory: &impl Memory, table: u64) -> Option<u64> {
-    memory.pointer(memory.pointer(table.wrapping_add(0x80))?.wrapping_add(0x80))
+    let mut tables = list.as_chunks::<8>().0.iter().map(|p| u64::from_le_bytes(*p));
+    let table = tables.find(|table| has_name(memory, *table))?;
+    memory.pointer(memory.pointer(table + 0x80)? + 0x80)
 }
 
 /// The name is a UTF-16 string at +0x18: a pointer to the characters, as it is longer than 7, and the length at +0x10.
@@ -128,10 +85,8 @@ fn has_name(memory: &impl Memory, table: u64) -> bool {
     memory.bytes(u64_at(&string, 0), name.len()) == Some(name)
 }
 
-/// Returns the address of the last field that was not 0 already, if any.
-///
 /// The index at +0x40 has 0x18 bytes for each row, with the offset of its data at +0x8.
-fn clear_rows(memory: &mut impl Memory, table: u64, rows: u16) -> Option<Option<u64>> {
+fn clear_rows(memory: &mut impl Memory, table: u64, rows: u16) -> Option<()> {
     /// Far more than the table has. A bigger one is being loaded or freed right now.
     const LARGEST: u64 = 0x200_0000;
     let index = memory.bytes(table + 0x40, usize::from(rows) * 0x18)?;
@@ -140,20 +95,15 @@ fn clear_rows(memory: &mut impl Memory, table: u64, rows: u16) -> Option<Option<
     if last > LARGEST {
         return None;
     }
-    // All at once, since each read is a call to the system and the game waits for this.
+    // All at once, since each read is a call to the system.
     let data = memory.bytes(table, (last + EFFECTIVITY + 1) as usize)?;
-    let mut changed = None;
     for field in offsets.iter().map(|offset| offset + EFFECTIVITY) {
-        if data[field as usize] == 0 {
-            continue;
-        }
         // SAFETY: the field goes from 0 to 100, so 0 is as valid as what was there.
-        if !unsafe { memory.write(table + field, &[0]) } {
+        if data[field as usize] != 0 && !unsafe { memory.write(table + field, &[0]) } {
             return None;
         }
-        changed = Some(table + field);
     }
-    Some(changed)
+    Some(())
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> u16 {
@@ -240,66 +190,17 @@ mod tests {
         }
     }
 
-    fn clear_once(fake: &mut Fake) -> Result<(), Error> {
-        clear_if_loaded(fake, BASE, &mut None)
-    }
-
     #[test]
     fn changes_every_row_and_nothing_else() {
         // A walker, an AC, a row that is 0 already, and one from another mod.
         let ids = [30_000_000, 10_200_000, 51_000_000, 4_000_000_000];
         let mut fake = Fake::new(&[(ids[0], 70), (ids[1], 25), (ids[2], 0), (ids[3], 100)]);
-        assert_eq!(clear_once(&mut fake), Ok(()));
+        assert_eq!(clear(&mut fake, BASE), Ok(()));
         let expected = Fake::new(&ids.map(|id| (id, 0)));
         assert!(fake.bytes == expected.bytes, "bytes other than the field changed");
         // There is nothing left to write.
         fake.read_only = true;
-        assert_eq!(clear_once(&mut fake), Ok(()));
-    }
-
-    #[test]
-    fn clears_again_only_when_the_game_has_loaded_the_table() {
-        let original = [(1, 0), (2, 70), (3, 25), (4, 0)];
-        let clean = Fake::new(&original.map(|(id, _)| (id, 0)));
-        let mut last = None;
-        let mut fake = Fake::new(&original);
-        assert_eq!(clear_if_loaded(&mut fake, BASE, &mut last), Ok(()));
-        assert!(fake.bytes == clean.bytes);
-
-        // The name is only looked at to find the table, so this works without it as long as nothing was loaded.
-        let mut nameless = Fake::new(&original.map(|(id, _)| (id, 0)));
-        nameless.put(0x700, b"X");
-        assert_eq!(clear_if_loaded(&mut nameless, BASE, &mut last), Ok(()));
-
-        // Loaded to the same address.
-        let mut fake = Fake::new(&original);
-        assert_eq!(clear_if_loaded(&mut fake, BASE, &mut last), Ok(()));
-        assert!(fake.bytes == clean.bytes);
-
-        // Dropped, and then loaded to another address.
-        assert_eq!(
-            clear_if_loaded(&mut Fake::empty(0x100), BASE, &mut last),
-            Err(Error::NotReady)
-        );
-        let moved = 0x2800;
-        let move_table = |fake: &mut Fake| {
-            fake.bytes.copy_within(TABLE_AT..TABLE_AT + 0x1000, moved);
-            fake.put_pointer(0x480, moved);
-        };
-        let (mut fake, mut expected) = (Fake::new(&original), Fake::new(&original));
-        move_table(&mut fake);
-        move_table(&mut expected);
-        for row in 0..original.len() {
-            expected.put(moved + ROWS_AT + row * ROW + 0x54, &[0]);
-        }
-        assert_eq!(clear_if_loaded(&mut fake, BASE, &mut last), Ok(()));
-        assert!(fake.bytes == expected.bytes);
-
-        // Loaded with another number of rows.
-        let mut fake = Fake::new(&original[..1]);
-        fake.put(TABLE_AT + ROWS_AT + 0x54, &[9]);
-        assert_eq!(clear_if_loaded(&mut fake, BASE, &mut last), Ok(()));
-        assert_eq!(fake.bytes[TABLE_AT + ROWS_AT + 0x54], 0);
+        assert_eq!(clear(&mut fake, BASE), Ok(()));
     }
 
     #[test]
@@ -307,7 +208,7 @@ mod tests {
         let mut fake = Fake::new(&[(1, 70)]);
         fake.put(TABLE_AT + 0x8, &[10]);
         let before = fake.bytes.clone();
-        let error = clear_once(&mut fake).unwrap_err();
+        let error = clear(&mut fake, BASE).unwrap_err();
         assert_eq!(error, Error::UnknownLayout(10));
         assert!(error.to_string().contains("layout version 10, but only 9 is known"));
         assert!(fake.bytes == before);
@@ -315,7 +216,7 @@ mod tests {
 
     #[test]
     fn is_not_ready_while_anything_is_out_of_reach() {
-        let not_ready = |mut fake: Fake, why| assert_eq!(clear_once(&mut fake), Err(Error::NotReady), "{why}");
+        let not_ready = |mut fake: Fake, why| assert_eq!(clear(&mut fake, BASE), Err(Error::NotReady), "{why}");
         not_ready(Fake::empty(0), "no memory");
         not_ready(Fake::empty(0x100), "no tables");
         let mut other = Fake::new(&[(1, 70)]);
@@ -333,6 +234,6 @@ mod tests {
 
     #[test]
     fn accepts_a_table_without_rows() {
-        assert_eq!(clear_once(&mut Fake::new(&[])), Ok(()));
+        assert_eq!(clear(&mut Fake::new(&[]), BASE), Ok(()));
     }
 }
