@@ -56,6 +56,8 @@ offset belongs to version 9 of the table's layout, which the mod checks first. I
 
 Once is enough, since the game loads the table at launch and keeps it until it ends, also at the title screen.
 
+[docs/findings.md](docs/findings.md) has what we know about the game, and what was tried and did not work.
+
 ## Credits
 
 - Inspired by [No More Turn Taking on Nexus Mods](https://www.nexusmods.com/armoredcore6firesofrubicon/mods/269) by cbundy99
