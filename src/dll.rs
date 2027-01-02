@@ -41,32 +41,21 @@ fn start(module: usize) {
 
 /// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
 fn run() -> Result<(), Error> {
-    /// What the game needs to set itself up once it has a window.
-    const SETUP: Duration = Duration::from_secs(5);
     const INTERVAL: Duration = Duration::from_secs(1);
     /// By then, the enemies should have been changed.
     const PATIENCE: Duration = Duration::from_secs(300);
-    let start = Instant::now();
-    let late = || start.elapsed() > PATIENCE;
-    while !process::has_window() {
-        if late() {
-            return Err(Error::NotReady);
-        }
-        sleep(INTERVAL);
-    }
-    sleep(SETUP);
-    let mut changed = false;
-    loop {
+    let deadline = Instant::now() + PATIENCE;
+    let clear_when_ready = || loop {
         let manager = process::param_manager().ok_or(Error::NotReady);
         match manager.and_then(|manager| params::clear(&mut Process, manager)) {
-            // The second time in a row is for what the game was still loading at the first.
-            Ok(()) if changed => return Ok(()),
-            Ok(()) => changed = true,
-            Err(Error::NotReady) if !late() => changed = false,
-            Err(error) => return Err(error),
+            Err(Error::NotReady) if Instant::now() < deadline => sleep(INTERVAL),
+            result => return result,
         }
-        sleep(INTERVAL);
-    }
+    };
+    clear_when_ready()?;
+    // Once more, for what the game was still loading.
+    sleep(INTERVAL);
+    clear_when_ready()
 }
 
 fn path_of(module: usize) -> Option<PathBuf> {
