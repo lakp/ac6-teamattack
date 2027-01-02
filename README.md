@@ -47,7 +47,8 @@ rustup target add x86_64-pc-windows-gnu
 |---|---|
 | `cargo test` | Tests what finds the values, on Linux |
 | `cargo dll` | Builds the DLL |
-| `tools/package.sh` | Builds the DLL and zips it for a release into `target/` |
+| `cargo dll-dev` | Builds a DLL that logs what it does, and what becomes of the values afterwards |
+| `tools/package.sh` | Builds the DLL and zips it for a release into `target/`. With `dev`, zips the one that logs |
 
 The mod waits until the game has loaded the table `NpcThinkParam`, which is in its `CSRegulationManager`, and sets the byte at
 0x54 of every row to 0. A second later it does so once more, in case the game was still loading, and then it is done. The

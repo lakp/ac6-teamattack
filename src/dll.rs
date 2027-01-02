@@ -1,6 +1,7 @@
 //! Entry point, and the thread that does the work.
 
-use crate::params::{self, Error};
+use crate::log;
+use crate::params::{Error, Table};
 use crate::process::{self, Process};
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
@@ -22,48 +23,75 @@ extern "system" fn DllMain(module: *mut c_void, reason: u32, _reserved: *mut c_v
     1
 }
 
-/// Runs the mod. The log only exists if that ended with an error, and the game goes on without the mod then.
+/// Runs the mod. If that ends with an error, the game goes on without it.
 fn start(module: usize) {
-    let Some(log) = path_of(module).map(|dll| dll.with_file_name("ac6-teamattack.log")) else {
+    let Some(dll) = path_of(module) else {
         return;
     };
-    let _ = std::fs::remove_file(&log);
-    let report = move |error: &str| {
-        let version = env!("CARGO_PKG_VERSION");
-        let _ = std::fs::write(&log, format!("ac6-teamattack {version}: ERROR: {error}\n"));
-    };
-    let on_panic = report.clone();
-    std::panic::set_hook(Box::new(move |panic| on_panic(&panic.to_string())));
+    log::start(dll.with_file_name("ac6-teamattack.log"));
+    std::panic::set_hook(Box::new(|panic| log::error(panic)));
+    log::debug("dev build loaded");
     if let Err(error) = run() {
-        report(&error.to_string());
+        log::error(error);
+    }
+    if log::DEV {
+        watch();
     }
 }
+
+const INTERVAL: Duration = Duration::from_secs(1);
 
 /// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
 fn run() -> Result<(), Error> {
     /// What the game needs to set itself up once it has a window.
     const SETUP: Duration = Duration::from_secs(5);
-    const INTERVAL: Duration = Duration::from_secs(1);
     /// By then, the enemies should have been changed.
     const PATIENCE: Duration = Duration::from_secs(300);
-    let start = Instant::now();
-    let late = || start.elapsed() > PATIENCE;
-    while !process::has_window() {
-        if late() {
-            return Err(Error::NotReady);
-        }
-        sleep(INTERVAL);
-    }
+    let deadline = Instant::now() + PATIENCE;
+    retry(deadline, process::find_window)?;
+    log::debug("the game has a window");
     sleep(SETUP);
-    let mut changed = false;
+    retry(deadline, clear)?;
+    // Once more, for what the game was still loading.
+    sleep(INTERVAL);
+    retry(deadline, clear)
+}
+
+/// Tries again for as long as the game is not ready.
+fn retry(deadline: Instant, attempt: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
+    let mut last = None;
     loop {
-        let manager = process::param_manager().ok_or(Error::NotReady);
-        match manager.and_then(|manager| params::clear(&mut Process, manager)) {
-            // The second time in a row is for what the game was still loading at the first.
-            Ok(()) if changed => return Ok(()),
-            Ok(()) => changed = true,
-            Err(Error::NotReady) if !late() => changed = false,
-            Err(error) => return Err(error),
+        match attempt() {
+            Err(Error::NotReady(reason)) if Instant::now() < deadline => {
+                if last.replace(reason) != Some(reason) {
+                    log::debug(format_args!("waiting: {reason}"));
+                }
+                sleep(INTERVAL);
+            }
+            result => return result,
+        }
+    }
+}
+
+fn clear() -> Result<(), Error> {
+    let table = find_table()?;
+    table.clear(&mut Process)?;
+    log::debug(format_args!("changed {table}"));
+    Ok(())
+}
+
+fn find_table() -> Result<Table, Error> {
+    Table::find(&Process, process::param_manager()?)
+}
+
+/// Logs what becomes of the table, without changing it.
+fn watch() {
+    let mut last = String::new();
+    loop {
+        let now = find_table().map_or_else(|error| error.to_string(), |table| table.to_string());
+        if now != last {
+            log::debug(format_args!("now {now}"));
+            last = now;
         }
         sleep(INTERVAL);
     }

@@ -1,6 +1,6 @@
 //! The game's process, which the mod is part of.
 
-use crate::params::Memory;
+use crate::params::{Error, Memory};
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
@@ -47,13 +47,15 @@ impl Memory for Process {
 ///
 /// Only call this once the game has a window. Before that its code may still be packed, and what the first call finds
 /// is kept.
-pub fn param_manager() -> Option<u64> {
-    let slot = from_singleton::map().get("CSRegulationManager")?;
-    Process.pointer(slot.as_ptr() as u64)
+pub fn param_manager() -> Result<u64, Error> {
+    let singleton = from_singleton::map().get("CSRegulationManager");
+    let slot = singleton.ok_or(Error::NotReady("CSRegulationManager was not found in the game"))?;
+    let manager = Process.pointer(slot.as_ptr() as u64);
+    manager.ok_or(Error::NotReady("the game has not made its CSRegulationManager"))
 }
 
-/// Whether the game has a visible window yet.
-pub fn has_window() -> bool {
+/// Succeeds if the game has a visible window.
+pub fn find_window() -> Result<(), Error> {
     unsafe extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
         let mut process = 0;
         // SAFETY: `process` is valid for writes, a stale handle just fails, and `found` is the address of the bool
@@ -70,5 +72,5 @@ pub fn has_window() -> bool {
     let mut found = false;
     // SAFETY: `visit` has the signature asked for, and `found` outlives the call.
     unsafe { EnumWindows(Some(visit), &raw mut found as LPARAM) };
-    found
+    found.then_some(()).ok_or(Error::NotReady("the game has no window"))
 }

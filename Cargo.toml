@@ -23,3 +23,8 @@ windows-sys = { version = "0.60", features = [
 [profile.release]
 panic = "unwind"
 strip = "debuginfo"
+
+# For `cargo dll-dev`. The assertions are what turns the log on.
+[profile.dll-dev]
+inherits = "release"
+debug-assertions = true

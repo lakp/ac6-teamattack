@@ -3,6 +3,8 @@
 
 #[cfg(windows)]
 mod dll;
+#[cfg(windows)]
+mod log;
 pub mod params;
 #[cfg(windows)]
 mod process;
