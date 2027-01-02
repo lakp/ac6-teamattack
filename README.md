@@ -53,8 +53,7 @@ The mod waits until the game has loaded the table `NpcThinkParam`, which is in i
 0x54 of every row to 0. A second later it does so once more, in case the game was still loading, and then it is done. The
 offset belongs to version 9 of the table's layout, which the mod checks first. It hooks nothing and changes no code.
 
-Once is enough, since the game loads the table at launch and keeps it until it ends, also at the title screen. This was seen
-offline, which is how me3 runs the game by default. Online, the game may download new tables, which would undo the change.
+Once is enough, since the game loads the table at launch and keeps it until it ends, also at the title screen.
 
 ## Credits
 
