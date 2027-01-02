@@ -37,11 +37,11 @@ Times are in seconds after me3 loaded the DLL. They were about the same in all l
 | Look for the table from the start (`cb09a3b`) | Failed in the game, see below |
 | Wait for the window and 5 seconds, then change the table (`53216c7`) | Works, but 5 seconds is a guess |
 | Hook `STEP_Idle`, change the table, and remove the hook (`c5443fb`) | Works, and enemies attack together. But it needs unsafe code on the game's thread, and the name of a step |
-| Try every 5 seconds until the change is made (1.1.0) | The least code. It does not matter how long the game takes, or whether me3 skips the logos |
+| Try every 5 seconds until the change is made, at most 5 times (1.1.0) | The least code. Does not depend on whether me3 skips the logos. The game has 25 seconds to load the table, and took 4.5 |
 
 `cb09a3b` failed since it used `from_singleton::find::derived_singletons`, which only finds the other kind of singleton.
-`from_singleton::map` finds both, but keeps the result of its first scan, so only call it once the game has started. me3 loads DLLs after that, unless a
-profile loads them with `load_early`, and the mod waits 5 seconds more.
+`from_singleton::map` finds both, but keeps the result of its first scan, so only call it once the game has started.
+me3 loads DLLs after that, unless a profile loads them with `load_early`, and the mod waits 5 seconds more.
 
 ## Hooking a step
 

@@ -7,7 +7,7 @@ use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
@@ -43,15 +43,16 @@ const INTERVAL: Duration = Duration::from_secs(5);
 
 /// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
 fn run() -> Result<(), Error> {
-    /// The game should have loaded them long before this.
-    const LIMIT: Duration = Duration::from_secs(300);
-    let deadline = Instant::now() + LIMIT;
+    /// The first should do, as the game takes about 4.5 seconds.
+    const ATTEMPTS: u32 = 5;
+    let mut attempt = 1;
     loop {
         sleep(INTERVAL);
         match clear() {
-            Err(error @ Error::NotReady(_)) if Instant::now() < deadline => log::debug(error),
+            Err(error @ Error::NotReady(_)) if attempt < ATTEMPTS => log::debug(error),
             result => return result,
         }
+        attempt += 1;
     }
 }
 
