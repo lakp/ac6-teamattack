@@ -1,8 +1,11 @@
 //! The game's process, which the mod is part of.
 
 use crate::params::Memory;
+use crate::steps::Section;
+use pelite::pe64::{Pe, PeObject, PeView};
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
 use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible};
 use windows_sys::core::BOOL;
@@ -43,13 +46,26 @@ impl Memory for Process {
     }
 }
 
-/// Address of the object that holds the param tables, once the game has made it.
+/// Address of the game's pointer to the object that holds the param tables.
 ///
 /// Only call this once the game has a window. Before that its code may still be packed, and what the first call finds
 /// is kept.
-pub fn param_manager() -> Option<u64> {
-    let slot = from_singleton::map().get("CSRegulationManager")?;
-    Process.pointer(slot.as_ptr() as u64)
+pub fn param_manager_pointer() -> Option<u64> {
+    Some(from_singleton::map().get("CSRegulationManager")?.as_ptr() as u64)
+}
+
+/// The sections of the game's executable with its variables and its constants.
+pub fn sections() -> Option<[Section; 2]> {
+    // SAFETY: the executable stays loaded for as long as the process runs.
+    let exe = unsafe { PeView::module(GetModuleHandleW(std::ptr::null()).cast()) };
+    let section = |name: &str| {
+        let range = exe.section_headers().by_name(name)?.virtual_range();
+        Some(Section {
+            address: exe.image().as_ptr() as u64 + u64::from(range.start),
+            len: range.len(),
+        })
+    };
+    Some([section(".data")?, section(".rdata")?])
 }
 
 /// Whether the game has a visible window yet.

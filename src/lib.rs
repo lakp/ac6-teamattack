@@ -3,6 +3,9 @@
 
 #[cfg(windows)]
 mod dll;
+#[cfg(windows)]
+mod hook;
 pub mod params;
 #[cfg(windows)]
 mod process;
+pub mod steps;

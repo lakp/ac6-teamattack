@@ -1,7 +1,6 @@
-//! Entry point, and the thread that does the work.
+//! Entry point, and the thread that sets the mod up.
 
-use crate::params::{self, Error};
-use crate::process::{self, Process};
+use crate::{hook, process};
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -22,7 +21,7 @@ extern "system" fn DllMain(module: *mut c_void, reason: u32, _reserved: *mut c_v
     1
 }
 
-/// Runs the mod. The log only exists if that ended with an error, and the game goes on without the mod then.
+/// Sets the mod up. The log only exists if there was an error, and the game goes on without the mod then.
 fn start(module: usize) {
     let Some(log) = path_of(module).map(|dll| dll.with_file_name("ac6-teamattack.log")) else {
         return;
@@ -34,36 +33,26 @@ fn start(module: usize) {
     };
     let on_panic = report.clone();
     std::panic::set_hook(Box::new(move |panic| on_panic(&panic.to_string())));
-    report(&run().to_string());
+    if let Err(error) = run() {
+        report(&error);
+    }
 }
 
-/// Changes the enemies again and again, as the game drops its tables at the title screen and loads them anew.
-/// Returns only if that cannot work.
-fn run() -> Error {
+/// Hooks the game, and waits until the enemies have been changed for the first time. The hook does the rest.
+fn run() -> Result<(), String> {
     /// What the game needs to set itself up once it has a window.
     const SETUP: Duration = Duration::from_secs(5);
-    const INTERVAL: Duration = Duration::from_secs(1);
-    /// By then, the enemies should have been changed for the first time.
+    /// How long the game can take to get a window, and then to load the enemies.
     const PATIENCE: Duration = Duration::from_secs(300);
     let start = Instant::now();
-    let late = || start.elapsed() > PATIENCE;
     while !process::has_window() {
-        if late() {
-            return Error::NotReady;
+        if start.elapsed() > PATIENCE {
+            return Err("The game has no window, so enemies still take turns".into());
         }
-        sleep(INTERVAL);
+        sleep(Duration::from_secs(1));
     }
     sleep(SETUP);
-    let mut worked = false;
-    loop {
-        let manager = process::param_manager().ok_or(Error::NotReady);
-        match manager.and_then(|manager| params::clear(&mut Process, manager)) {
-            Ok(()) => worked = true,
-            Err(Error::NotReady) if worked || !late() => {}
-            Err(error) => return error,
-        }
-        sleep(INTERVAL);
-    }
+    hook::install()?.wait(PATIENCE)
 }
 
 fn path_of(module: usize) -> Option<PathBuf> {
