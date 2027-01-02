@@ -53,8 +53,9 @@ rustup target add x86_64-pc-windows-gnu
 The mod sets the byte at 0x54 of every row of `NpcThinkParam`, a table in the game's `CSRegulationManager`, to 0. The offset
 belongs to version 9 of the table's layout, which the mod checks first.
 
-It tries every 5 seconds until the game has loaded the table and the change is made, and then is done. After 5 attempts, it
-gives up with an error in the log. Changing the table once is enough, since the game loads the table at launch, after about 4.5 seconds, and keeps it until it ends. It hooks nothing.
+It waits 5 seconds, then tries every second until the game has loaded the table and the change is made, and then is done.
+After 10 attempts, it gives up with an error in the log. Changing the table once is enough, since the game loads it at
+launch, after about 4.5 seconds, and keeps it until it ends. The mod hooks nothing.
 
 [docs/findings.md](docs/findings.md) has what we know about the game, and what was tried and did not work.
 

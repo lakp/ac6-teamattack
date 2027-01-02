@@ -38,17 +38,19 @@ fn start(module: usize) {
 
 /// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
 fn run() -> Result<(), Error> {
-    const INTERVAL: Duration = Duration::from_secs(5);
-    /// The first should do, as the game takes about 4.5 seconds.
-    const ATTEMPTS: u32 = 5;
+    /// The game takes about 4.5 seconds to load them, so the first attempt should do.
+    const LOADING: Duration = Duration::from_secs(5);
+    const INTERVAL: Duration = Duration::from_secs(1);
+    const ATTEMPTS: u32 = 10;
+    sleep(LOADING);
     let mut attempt = 1;
     loop {
-        sleep(INTERVAL);
         match clear() {
             Err(error @ Error::NotReady(_)) if attempt < ATTEMPTS => log::debug(error),
             result => return result,
         }
         attempt += 1;
+        sleep(INTERVAL);
     }
 }
 
