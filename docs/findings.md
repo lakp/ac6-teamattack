@@ -81,6 +81,7 @@ way. The mod works on its own thread, so the game does not wait for it.
   were changed.
 - If enemies take turns again after a patch although the log says that they were changed, the game may load the table again.
   The dev build of `c481718` also logs what becomes of the table until the game closes.
-- The unit tests and a stand-in for the game in Wine cannot show when the game loads what. Changes to the start of the mod need
-  a test in the game: one mission. Going back to the title screen adds nothing, as the table is not loaded again.
+- The unit tests and a stand-in for the game in Wine cannot show when the game loads what. After a change to the start of the
+  mod, launch the game with the dev build and check that the log says how many enemies were changed. There is no need to play
+  a mission, as it is known that the change works and lasts.
 - Load only one build of the mod at a time. Two at once change the same table, and the logs are hard to tell apart.
