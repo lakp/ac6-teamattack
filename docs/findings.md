@@ -28,19 +28,6 @@ Times are in seconds after me3 loaded the DLL. They were about the same in all l
   in 4 of 4 launches.
 - **Seen:** `CSRegulationManager` is an `FD4Singleton`, not an `FD4DerivedSingleton`.
 
-## Why `STEP_Idle`
-
-It is the step that the game goes to when it has loaded the tables, and it runs in every frame. So if the table were not there
-yet, the mod would look again in the next one.
-
-| Other step | Why not |
-|---|---|
-| `CSRegulationStep::STEP_WaitLoadLocalFile` | The table is only there in its last call |
-| `TitleStep::STEP_BeginLogo` | Would probably do, as the table was always there. But it only runs later by chance, and not again until the game closes, so there is no second try |
-| `TitleStep::STEP_BeginTitle` | Does not run if me3 skips the logos, which it does by default |
-
-**Seen:** the change in `STEP_Idle` lasts with and without the logos. It comes before them.
-
 ## What we tried
 
 | Approach | Result |
@@ -49,13 +36,20 @@ yet, the mod would look again in the next one.
 | Hook `STEP_Idle` for good (`51f62d7`) | Works, but has to look for a new table all the time, which never comes |
 | Look for the table from the start (`cb09a3b`) | Failed in the game, see below |
 | Wait for the window and 5 seconds, then change the table (`53216c7`) | Works, but 5 seconds is a guess |
-| Hook `STEP_Idle`, change the table, and remove the hook (1.1.0) | Works. The change lasts, and enemies attack together |
+| Hook `STEP_Idle`, change the table, and remove the hook (`c5443fb`) | Works, and enemies attack together. But it needs unsafe code on the game's thread, and the name of a step |
+| Try every 5 seconds until the change is made (1.1.0) | The least code. It does not matter how long the game takes, or whether me3 skips the logos |
 
 `cb09a3b` failed since it used `from_singleton::find::derived_singletons`, which only finds the other kind of singleton.
-`from_singleton::map` finds both, but keeps the result of its first scan, so only call it once the game is set up.
+`from_singleton::map` finds both, but keeps the result of its first scan, so only call it once the game has started. me3 loads DLLs after that, unless a
+profile loads them with `load_early`, and the mod waits 5 seconds more.
 
 ## Hooking a step
 
+The mod no longer does this. It is here in case it is ever needed.
+
+- `STEP_Idle` is the best step for it. The game goes to it when it has loaded the tables, and runs it in every frame, so there
+  is always a next try. The table is only there in the last call of `STEP_WaitLoadLocalFile`. The steps of the title only run
+  later by chance, and `STEP_BeginTitle` does not run if me3 skips the logos.
 - The game checks its code for changes (Arxan), according to [dearxan](https://github.com/tremwil/dearxan). Replacing a pointer
   in its data avoids that, and worked in the game.
 - The game has tables of its steps in `.data`. An entry is a pointer to the function, then one to its name in UTF-16 in
@@ -71,14 +65,14 @@ From the source of me3 at `df0fb3b`, not seen in the game:
 
 - To skip the logos, it gives the entry of `STEP_BeginLogo` the function of the entry after it. `--show-logos` turns that off.
 - It does this before it loads DLLs, unless a profile loads them with `load_early`. So a hook on `STEP_BeginLogo` would stay.
-- It hooks `STEP_Idle` too, to free memory that the game no longer needs. It changes the code of the function, and this mod
-  changes the pointer to it. So the two do not get in each other's way: this mod calls the function, and with it me3's hook.
+- It hooks `STEP_Idle` too, to free memory that the game no longer needs. It changes the code of the function, so a
+  hook that changes the pointer to it does not get in its way.
 
 ## Reading memory is slow in Proton
 
 In Proton 9 and 10, `ReadProcessMemory` asks another process even for the game's own memory. Wine 9 took about 0.4 ms for the 7
 reads of one check, too much to do in every frame. Going by its source, Proton 11 reads directly. Writes always take the slow
-way. The mod does its work on the game's thread, but only once, at launch.
+way. The mod works on its own thread, so the game does not wait for it.
 
 ## Finding out more
 

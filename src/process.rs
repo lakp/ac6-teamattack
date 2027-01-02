@@ -1,10 +1,7 @@
 //! The game's process, which the mod is part of.
 
 use crate::params::{Error, Memory};
-use crate::steps::{self, Section};
-use pelite::pe64::{Pe, PeObject, PeView};
 use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 /// The game can free a table while the mod looks at it, so reads and writes go through the system, which reports bad
@@ -45,25 +42,11 @@ impl Memory for Process {
 
 /// Address of the object that holds the param tables, once the game has made it.
 ///
-/// Only call this once the game has got that far, such as from a step of that object. What the first call finds is kept,
-/// even if the game was not set up yet.
+/// Only call this once the game has started. What the first scan of its code finds is kept, and that code is packed at
+/// first.
 pub fn param_manager() -> Result<u64, Error> {
     let singleton = from_singleton::map().get("CSRegulationManager");
     let slot = singleton.ok_or(Error::NotReady("CSRegulationManager was not found in the game"))?;
     let manager = Process.pointer(slot.as_ptr() as u64);
     manager.ok_or(Error::NotReady("the game has not made its CSRegulationManager"))
-}
-
-/// Address of the game's pointer to the function of the step with this name.
-pub fn find_step(name: &str) -> Option<u64> {
-    // SAFETY: the executable stays loaded for as long as the process runs.
-    let exe = unsafe { PeView::module(GetModuleHandleW(std::ptr::null()).cast()) };
-    let section = |name: &str| {
-        let range = exe.section_headers().by_name(name)?.virtual_range();
-        Some(Section {
-            address: exe.image().as_ptr() as u64 + u64::from(range.start),
-            len: range.len(),
-        })
-    };
-    steps::find(&Process, section(".data")?, section(".rdata")?, name)
 }

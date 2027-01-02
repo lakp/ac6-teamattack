@@ -10,7 +10,6 @@ crate-type = ["cdylib"]
 
 [target.'cfg(windows)'.dependencies]
 from-singleton = "3"
-pelite = { version = "0.10", default-features = false, features = ["std"] }
 windows-sys = { version = "0.60", features = [
     "Win32_Foundation",
     "Win32_System_Diagnostics_Debug",

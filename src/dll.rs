@@ -1,6 +1,5 @@
 //! Entry point, and the thread that does the work.
 
-use crate::hook;
 use crate::log;
 use crate::params::{Error, Table};
 use crate::process::{self, Process};
@@ -40,26 +39,20 @@ fn start(module: usize) {
     }
 }
 
-const INTERVAL: Duration = Duration::from_secs(1);
+const INTERVAL: Duration = Duration::from_secs(5);
 
-/// Changes the enemies as soon as the game has loaded them. It loads them once, at launch, and keeps them until it ends.
+/// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
 fn run() -> Result<(), Error> {
-    /// The game goes on to this step once it has loaded the tables, and then runs it in every frame.
-    const LOADED: &str = "CSRegulationStep::STEP_Idle";
-    /// By then, the enemies should have been changed.
-    const PATIENCE: Duration = Duration::from_secs(300);
-    let deadline = Instant::now() + PATIENCE;
-    let step = loop {
-        // The game fills its table of steps when it starts.
-        match process::find_step(LOADED) {
-            Some(step) => break step,
-            None if Instant::now() < deadline => sleep(INTERVAL),
-            None => return Err(Error::NotReady("CSRegulationStep::STEP_Idle was not found in the game")),
+    /// The game should have loaded them long before this.
+    const LIMIT: Duration = Duration::from_secs(300);
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        sleep(INTERVAL);
+        match clear() {
+            Err(error @ Error::NotReady(_)) if Instant::now() < deadline => log::debug(error),
+            result => return result,
         }
-    };
-    log::debug(format_args!("waiting for {LOADED}"));
-    // SAFETY: this is where the game has its pointer to the function of that step.
-    unsafe { hook::run_once(step, clear, deadline) }
+    }
 }
 
 fn clear() -> Result<(), Error> {
