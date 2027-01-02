@@ -5,8 +5,8 @@ Learned while making 1.1.0, in January 2027. "Seen" means logged in the running 
 ## The table is loaded once
 
 - **Seen:** the game loads `NpcThinkParam` at launch and keeps it until it closes. It was not replaced or reset in a run of
-  8.5 minutes that went back to the title screen, nor in one of 6 minutes, also
-  with the title screen in between, in which the mod changed it once.
+  8.5 minutes that went back to the title screen, nor in one of 6 minutes,
+  also with the title screen in between, in which the mod changed it once.
 - **Seen:** the layout has version 9. There were 1178 rows, and `TeamAttackEffectivity` was not 0 in 616 of them.
 - Version 1.0.0 repeated its change every second, because we believed that the title screen reloads the tables. It does not.
 
@@ -77,10 +77,10 @@ way. The mod works on its own thread, so the game does not wait for it.
 
 ## Finding out more
 
-- Build with `cargo dll-dev` or `tools/package.sh dev`, and read `ac6-teamattack.log`. A later line that starts with `now` and
-  has more than 0 rows means that the game loaded the table again.
-- When the game closes, the last line can say that there is no `CSRegulationManager`, "so enemies still take turns". That is
-  only the end of the game, not an error.
+- Build with `cargo dll-dev` or `tools/package.sh dev`, and read `ac6-teamattack.log`. It has every attempt, and how many enemies
+  were changed.
+- If enemies take turns again after a patch although the log says that they were changed, the game may load the table again.
+  The dev build of `c481718` also logs what becomes of the table until the game closes.
 - The unit tests and a stand-in for the game in Wine cannot show when the game loads what. Changes to the start of the mod need
   a test in the game: one mission. Going back to the title screen adds nothing, as the table is not loaded again.
 - Load only one build of the mod at a time. Two at once change the same table, and the logs are hard to tell apart.

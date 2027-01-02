@@ -56,44 +56,19 @@ const NO_TABLE: Error = Error::NotReady("NpcThinkParam is not in the list of tab
 const NO_DATA: Error = Error::NotReady("NpcThinkParam is not loaded");
 const NO_WRITING: Error = Error::NotReady("NpcThinkParam could not be changed");
 
-/// The table in the running game, as it was when it was found.
-#[derive(Debug)]
-pub struct Table {
-    address: u64,
-    rows: u16,
-    /// Address of every `TeamAttackEffectivity` that is not 0.
-    nonzero: Vec<u64>,
-}
-
-impl fmt::Display for Table {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self { address, rows, nonzero } = self;
-        write!(
-            f,
-            "{TABLE} at {address:#x}: {} of {rows} rows were not 0",
-            nonzero.len()
-        )
-    }
-}
-
-impl Table {
-    pub fn find(memory: &impl Memory, manager: u64) -> Result<Self, Error> {
-        let address = find_data(memory, manager)?;
-        let header = memory.bytes(address, 0xC).ok_or(NO_DATA)?;
-        let rows = match u16_at(&header, 0x8) {
-            LAYOUT => u16_at(&header, 0xA),
-            other => return Err(Error::UnknownLayout(other)),
-        };
-        let nonzero = find_nonzero(memory, address, rows).ok_or(NO_DATA)?;
-        Ok(Self { address, rows, nonzero })
-    }
-
-    /// Sets every `TeamAttackEffectivity` to 0.
-    pub fn clear(&self, memory: &mut impl Memory) -> Result<(), Error> {
-        // SAFETY: the field goes from 0 to 100, so 0 is as valid as what was there.
-        let cleared = self.nonzero.iter().all(|field| unsafe { memory.write(*field, &[0]) });
-        cleared.then_some(()).ok_or(NO_WRITING)
-    }
+/// Sets every `TeamAttackEffectivity` to 0. Returns how many were not.
+pub fn clear(memory: &mut impl Memory, manager: u64) -> Result<usize, Error> {
+    let table = find_data(memory, manager)?;
+    let header = memory.bytes(table, 0xC).ok_or(NO_DATA)?;
+    let rows = match (u16_at(&header, 0x8), u16_at(&header, 0xA)) {
+        (LAYOUT, 0) => return Err(NO_DATA),
+        (LAYOUT, rows) => rows,
+        (other, _) => return Err(Error::UnknownLayout(other)),
+    };
+    let fields = find_nonzero(memory, table, rows).ok_or(NO_DATA)?;
+    // SAFETY: the field goes from 0 to 100, so 0 is as valid as what was there.
+    let cleared = fields.iter().all(|field| unsafe { memory.write(*field, &[0]) });
+    cleared.then_some(fields.len()).ok_or(NO_WRITING)
 }
 
 /// Address of the table's data. The manager has a vector of pointers to tables at +0x18.
@@ -233,31 +208,17 @@ mod tests {
         }
     }
 
-    fn clear(fake: &mut Fake) -> Result<(), Error> {
-        Table::find(fake, BASE)?.clear(fake)
-    }
-
-    #[test]
-    fn says_how_many_rows_are_not_0() {
-        let mut fake = Fake::new(&[(1, 70), (2, 0), (3, 25)]);
-        let table = Table::find(&fake, BASE).unwrap();
-        assert_eq!(table.to_string(), "NpcThinkParam at 0x11000: 2 of 3 rows were not 0");
-        assert_eq!(table.clear(&mut fake), Ok(()));
-        let table = Table::find(&fake, BASE).unwrap();
-        assert_eq!(table.to_string(), "NpcThinkParam at 0x11000: 0 of 3 rows were not 0");
-    }
-
     #[test]
     fn changes_every_row_and_nothing_else() {
         // A walker, an AC, a row that is 0 already, and one from another mod.
         let ids = [30_000_000, 10_200_000, 51_000_000, 4_000_000_000];
         let mut fake = Fake::new(&[(ids[0], 70), (ids[1], 25), (ids[2], 0), (ids[3], 100)]);
-        assert_eq!(clear(&mut fake), Ok(()));
+        assert_eq!(clear(&mut fake, BASE), Ok(3));
         let expected = Fake::new(&ids.map(|id| (id, 0)));
         assert!(fake.bytes == expected.bytes, "bytes other than the field changed");
         // There is nothing left to write.
         fake.read_only = true;
-        assert_eq!(clear(&mut fake), Ok(()));
+        assert_eq!(clear(&mut fake, BASE), Ok(0));
     }
 
     #[test]
@@ -265,7 +226,7 @@ mod tests {
         let mut fake = Fake::new(&[(1, 70)]);
         fake.put(TABLE_AT + 0x8, &[10]);
         let before = fake.bytes.clone();
-        let error = clear(&mut fake).unwrap_err();
+        let error = clear(&mut fake, BASE).unwrap_err();
         assert_eq!(error, Error::UnknownLayout(10));
         assert!(error.to_string().contains("layout version 10, but only 9 is known"));
         assert!(fake.bytes == before);
@@ -273,7 +234,7 @@ mod tests {
 
     #[test]
     fn is_not_ready_while_anything_is_out_of_reach() {
-        let not_ready = |mut fake: Fake, error| assert_eq!(clear(&mut fake), Err(error));
+        let not_ready = |mut fake: Fake, error| assert_eq!(clear(&mut fake, BASE), Err(error));
         not_ready(Fake::empty(0), NO_LIST);
         not_ready(Fake::empty(0x100), NO_LIST);
         let mut other = Fake::new(&[(1, 70)]);
@@ -284,13 +245,9 @@ mod tests {
             broken.put(TABLE_AT + 0x48, &offset.to_le_bytes());
             not_ready(broken, NO_DATA);
         }
+        not_ready(Fake::new(&[]), NO_DATA);
         let mut fixed = Fake::new(&[(1, 70)]);
         fixed.read_only = true;
         not_ready(fixed, NO_WRITING);
-    }
-
-    #[test]
-    fn accepts_a_table_without_rows() {
-        assert_eq!(clear(&mut Fake::new(&[])), Ok(()));
     }
 }

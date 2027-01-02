@@ -1,7 +1,7 @@
 //! Entry point, and the thread that does the work.
 
 use crate::log;
-use crate::params::{Error, Table};
+use crate::params::{self, Error};
 use crate::process::{self, Process};
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
@@ -34,15 +34,11 @@ fn start(module: usize) {
     if let Err(error) = run() {
         log::error(error);
     }
-    if log::DEV {
-        watch();
-    }
 }
-
-const INTERVAL: Duration = Duration::from_secs(5);
 
 /// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
 fn run() -> Result<(), Error> {
+    const INTERVAL: Duration = Duration::from_secs(5);
     /// The first should do, as the game takes about 4.5 seconds.
     const ATTEMPTS: u32 = 5;
     let mut attempt = 1;
@@ -57,27 +53,9 @@ fn run() -> Result<(), Error> {
 }
 
 fn clear() -> Result<(), Error> {
-    let table = find_table()?;
-    table.clear(&mut Process)?;
-    log::debug(format_args!("changed {table}"));
+    let changed = params::clear(&mut Process, process::param_manager()?)?;
+    log::debug(format_args!("changed {changed} enemies"));
     Ok(())
-}
-
-fn find_table() -> Result<Table, Error> {
-    Table::find(&Process, process::param_manager()?)
-}
-
-/// Logs what becomes of the table, without changing it.
-fn watch() {
-    let mut last = String::new();
-    loop {
-        let now = find_table().map_or_else(|error| error.to_string(), |table| table.to_string());
-        if now != last {
-            log::debug(format_args!("now {now}"));
-            last = now;
-        }
-        sleep(INTERVAL);
-    }
 }
 
 fn path_of(module: usize) -> Option<PathBuf> {

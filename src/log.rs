@@ -7,9 +7,6 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-/// Whether this is a dev build, made with `cargo dll-dev`.
-pub const DEV: bool = cfg!(debug_assertions);
-
 static LOG: OnceLock<(PathBuf, Instant)> = OnceLock::new();
 
 /// Removes the log of the last time, and sets where the new one goes.
@@ -22,8 +19,9 @@ pub fn error(text: impl Display) {
     write(format_args!("ERROR: {text}"));
 }
 
+/// Only in a dev build, made with `cargo dll-dev`.
 pub fn debug(text: impl Display) {
-    if DEV {
+    if cfg!(debug_assertions) {
         write(text);
     }
 }
