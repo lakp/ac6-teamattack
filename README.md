@@ -54,7 +54,7 @@ The mod sets the byte at 0x54 of every row of `NpcThinkParam`, a table in the ga
 belongs to version 9 of the table's layout, which the mod checks first.
 
 It waits 5 seconds, then tries every second until the game has loaded the table and the change is made, and then is done.
-After 10 attempts, it gives up with an error in the log. Changing the table once is enough, since the game loads it at
+After 30 attempts, it gives up with an error in the log. Changing the table once is enough, since the game loads it at
 launch, after about 4.5 seconds, and keeps it until it ends. The mod hooks nothing.
 
 [docs/findings.md](docs/findings.md) has what we know about the game, and what was tried and did not work.
