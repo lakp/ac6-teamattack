@@ -41,7 +41,7 @@ fn run() -> Result<(), Error> {
     /// The game takes about 4.5 seconds to load them, so the first attempt should do.
     const LOADING: Duration = Duration::from_secs(5);
     const INTERVAL: Duration = Duration::from_secs(1);
-    const ATTEMPTS: u32 = 10;
+    const ATTEMPTS: u32 = 30;
     sleep(LOADING);
     let mut attempt = 1;
     loop {
