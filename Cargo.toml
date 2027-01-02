@@ -1,7 +1,7 @@
 [package]
 name = "ac6-teamattack"
 description = "Armored Core 6 enemies attack without waiting their turn. Loaded by me3"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 
 [lib]
@@ -16,10 +16,14 @@ windows-sys = { version = "0.60", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging",
 ] }
 
 # Panics must unwind: the mod catches and logs them instead of taking the game down.
 [profile.release]
 panic = "unwind"
 strip = "debuginfo"
+
+# For `cargo dll-dev`. The assertions are what turns the log on.
+[profile.dll-dev]
+inherits = "release"
+debug-assertions = true

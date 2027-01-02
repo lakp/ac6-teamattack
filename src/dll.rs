@@ -1,12 +1,13 @@
 //! Entry point, and the thread that does the work.
 
+use crate::log;
 use crate::params::{self, Error};
 use crate::process::{self, Process};
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
@@ -22,48 +23,41 @@ extern "system" fn DllMain(module: *mut c_void, reason: u32, _reserved: *mut c_v
     1
 }
 
-/// Runs the mod. The log only exists if that ended with an error, and the game goes on without the mod then.
+/// Runs the mod. If that ends with an error, the game goes on without it.
 fn start(module: usize) {
-    let Some(log) = path_of(module).map(|dll| dll.with_file_name("ac6-teamattack.log")) else {
+    let Some(dll) = path_of(module) else {
         return;
     };
-    let _ = std::fs::remove_file(&log);
-    let report = move |error: &str| {
-        let version = env!("CARGO_PKG_VERSION");
-        let _ = std::fs::write(&log, format!("ac6-teamattack {version}: ERROR: {error}\n"));
-    };
-    let on_panic = report.clone();
-    std::panic::set_hook(Box::new(move |panic| on_panic(&panic.to_string())));
-    report(&run().to_string());
+    log::start(dll.with_file_name("ac6-teamattack.log"));
+    std::panic::set_hook(Box::new(|panic| log::error(panic)));
+    log::debug("dev build loaded");
+    if let Err(error) = run() {
+        log::error(error);
+    }
 }
 
-/// Changes the enemies again and again, as the game drops its tables at the title screen and loads them anew.
-/// Returns only if that cannot work.
-fn run() -> Error {
-    /// What the game needs to set itself up once it has a window.
-    const SETUP: Duration = Duration::from_secs(5);
+/// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
+fn run() -> Result<(), Error> {
+    /// The game takes about 4.5 seconds to load them, so the first attempt should do.
+    const LOADING: Duration = Duration::from_secs(5);
     const INTERVAL: Duration = Duration::from_secs(1);
-    /// By then, the enemies should have been changed for the first time.
-    const PATIENCE: Duration = Duration::from_secs(300);
-    let start = Instant::now();
-    let late = || start.elapsed() > PATIENCE;
-    while !process::has_window() {
-        if late() {
-            return Error::NotReady;
-        }
-        sleep(INTERVAL);
-    }
-    sleep(SETUP);
-    let mut worked = false;
+    const ATTEMPTS: u32 = 10;
+    sleep(LOADING);
+    let mut attempt = 1;
     loop {
-        let manager = process::param_manager().ok_or(Error::NotReady);
-        match manager.and_then(|manager| params::clear(&mut Process, manager)) {
-            Ok(()) => worked = true,
-            Err(Error::NotReady) if worked || !late() => {}
-            Err(error) => return error,
+        match clear() {
+            Err(error @ Error::NotReady(_)) if attempt < ATTEMPTS => log::debug(error),
+            result => return result,
         }
+        attempt += 1;
         sleep(INTERVAL);
     }
+}
+
+fn clear() -> Result<(), Error> {
+    let changed = params::clear(&mut Process, process::param_manager()?)?;
+    log::debug(format_args!("changed {changed} enemies"));
+    Ok(())
 }
 
 fn path_of(module: usize) -> Option<PathBuf> {

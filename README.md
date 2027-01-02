@@ -47,11 +47,17 @@ rustup target add x86_64-pc-windows-gnu
 |---|---|
 | `cargo test` | Tests what finds the values, on Linux |
 | `cargo dll` | Builds the DLL |
-| `tools/package.sh` | Builds the DLL and zips it for a release into `target/` |
+| `cargo dll-dev` | Builds a DLL that logs what it does |
+| `tools/package.sh` | Builds the DLL and zips it for a release into `target/`. With `dev`, zips the one that logs |
 
-Once a second, the mod looks up the table `NpcThinkParam` in the game's `CSRegulationManager` and sets the byte at 0x54 of
-every row to 0. It has to repeat this, since the game drops its tables at the title screen and loads them again. The offset
-belongs to version 9 of the table's layout, which the mod checks first. It hooks nothing and changes no code.
+The mod sets the byte at 0x54 of every row of `NpcThinkParam`, a table in the game's `CSRegulationManager`, to 0. The offset
+belongs to version 9 of the table's layout, which the mod checks first.
+
+It waits 5 seconds, then tries every second until the game has loaded the table and the change is made, and then is done.
+After 10 attempts, it gives up with an error in the log. Changing the table once is enough, since the game loads it at
+launch, after about 4.5 seconds, and keeps it until it ends. The mod hooks nothing.
+
+[docs/findings.md](docs/findings.md) has what we know about the game, and what was tried and did not work.
 
 ## Credits
 
