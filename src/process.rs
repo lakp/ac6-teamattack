@@ -1,11 +1,11 @@
 //! The game's process, which the mod is part of.
 
 use crate::params::{Error, Memory};
-use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use crate::steps::{self, Section};
+use pelite::pe64::{Pe, PeObject, PeView};
 use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
-use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible};
-use windows_sys::core::BOOL;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 /// The game can free a table while the mod looks at it, so reads and writes go through the system, which reports bad
 /// addresses as errors.
@@ -45,8 +45,8 @@ impl Memory for Process {
 
 /// Address of the object that holds the param tables, once the game has made it.
 ///
-/// Only call this once the game has a window. Before that its code may still be packed, and what the first call finds
-/// is kept.
+/// Only call this once the game has got that far, such as from a step of that object. What the first call finds is kept,
+/// even if the game was not set up yet.
 pub fn param_manager() -> Result<u64, Error> {
     let singleton = from_singleton::map().get("CSRegulationManager");
     let slot = singleton.ok_or(Error::NotReady("CSRegulationManager was not found in the game"))?;
@@ -54,23 +54,16 @@ pub fn param_manager() -> Result<u64, Error> {
     manager.ok_or(Error::NotReady("the game has not made its CSRegulationManager"))
 }
 
-/// Succeeds if the game has a visible window.
-pub fn find_window() -> Result<(), Error> {
-    unsafe extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
-        let mut process = 0;
-        // SAFETY: `process` is valid for writes, a stale handle just fails, and `found` is the address of the bool
-        // below, which outlives the calls.
-        unsafe {
-            GetWindowThreadProcessId(window, &mut process);
-            if process == GetCurrentProcessId() && IsWindowVisible(window) != 0 {
-                *(found as *mut bool) = true;
-                return 0;
-            }
-        }
-        1
-    }
-    let mut found = false;
-    // SAFETY: `visit` has the signature asked for, and `found` outlives the call.
-    unsafe { EnumWindows(Some(visit), &raw mut found as LPARAM) };
-    found.then_some(()).ok_or(Error::NotReady("the game has no window"))
+/// Address of the game's pointer to the function of the step with this name.
+pub fn find_step(name: &str) -> Option<u64> {
+    // SAFETY: the executable stays loaded for as long as the process runs.
+    let exe = unsafe { PeView::module(GetModuleHandleW(std::ptr::null()).cast()) };
+    let section = |name: &str| {
+        let range = exe.section_headers().by_name(name)?.virtual_range();
+        Some(Section {
+            address: exe.image().as_ptr() as u64 + u64::from(range.start),
+            len: range.len(),
+        })
+    };
+    steps::find(&Process, section(".data")?, section(".rdata")?, name)
 }

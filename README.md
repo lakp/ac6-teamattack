@@ -45,14 +45,17 @@ rustup target add x86_64-pc-windows-gnu
 
 | Command | Does |
 |---|---|
-| `cargo test` | Tests what finds the values, on Linux |
+| `cargo test` | Tests what finds the values and the step, on Linux |
 | `cargo dll` | Builds the DLL |
 | `cargo dll-dev` | Builds a DLL that logs what it does, and what becomes of the values afterwards |
 | `tools/package.sh` | Builds the DLL and zips it for a release into `target/`. With `dev`, zips the one that logs |
 
-The mod waits until the game has loaded the table `NpcThinkParam`, which is in its `CSRegulationManager`, and sets the byte at
-0x54 of every row to 0. A second later it does so once more, in case the game was still loading, and then it is done. The
-offset belongs to version 9 of the table's layout, which the mod checks first. It hooks nothing and changes no code.
+The mod sets the byte at 0x54 of every row of `NpcThinkParam`, a table in the game's `CSRegulationManager`, to 0. The offset
+belongs to version 9 of the table's layout, which the mod checks first.
+
+It does so once, when the game runs `CSRegulationStep::STEP_Idle`, the step that follows loading the tables. To get there, it
+finds the step by name in the game's table of steps and replaces the pointer to its function. Once the table is changed, it
+puts the pointer back, and is done. It changes no code, as the game checks its code for changes.
 
 Once is enough, since the game loads the table at launch and keeps it until it ends, also at the title screen.
 
@@ -63,5 +66,7 @@ Once is enough, since the game loads the table at launch and keeps it until it e
 - Inspired by [No More Turn Taking on Nexus Mods](https://www.nexusmods.com/armoredcore6firesofrubicon/mods/269) by cbundy99
 - How the param tables lie in memory was learned from
   [The Grand Archives' Cheat Engine table](https://github.com/The-Grand-Archives/ARMORED-CORE-VI-CT-TGA) (GPL-3.0).
+- That the step exists, and how the tables of steps lie in memory, was learned from
+  [me3](https://github.com/garyttierney/me3).
 - The layout of `NpcThinkParam` was learned from [Paramdex](https://github.com/soulsmods/Paramdex) and
   [Smithbox](https://github.com/vawser/Smithbox).

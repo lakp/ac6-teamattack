@@ -11,39 +11,38 @@ Learned while making 1.1.0, in January 2027. "Seen" means logged in the running 
 
 ## What happens at launch
 
-Times are in seconds after me3 loaded the DLL, and differ between runs and computers.
+Times are in seconds after me3 loaded the DLL. They were about the same in all launches seen, all on one computer.
 
 | Time | Seen |
 |---|---|
+| 0.3 | The game's table of steps is filled |
 | 0.7 to 1.0 | The game has a window |
-| 4.4 | `CSRegulationStep::STEP_Init` runs once, then `STEP_WaitLoadLocalFile` 4 times |
-| 4.5 | `STEP_Idle` starts, and runs in every frame from then on, also in missions |
-| 5.7 to 6.0 | First look at the table: it is there, and a change made at 6.0 lasts |
+| 4.4 | `CSRegulationStep::STEP_Init` runs once, then `STEP_WaitLoadLocalFile` 3 to 5 times. There is no table yet |
+| 4.5 | The table appears before the last call of `STEP_WaitLoadLocalFile`, but not in an earlier call of it |
+| 4.5 | `STEP_Idle` runs, and the table is there. It runs in every frame from then on, also in missions |
+| 6 | `TitleStep::STEP_BeginLogo` runs, and again when the game closes |
 | At the end | `STEP_Finish` runs, and the table is gone |
 
-So a window does not mean that the tables are loaded, which is why the mod waits 5 more seconds. No log
-shows the table before 5.7 s, so we do not know in which step it appears, or whether an earlier one is replaced.
+- **Seen:** there is no earlier table that gets replaced. A change in the first call of `STEP_Idle` lasted until the game closed,
+  in 3 of 3 launches.
+- **Seen:** `CSRegulationManager` is an `FD4Singleton`, not an `FD4DerivedSingleton`.
+- `TitleStep::STEP_BeginTitle` never ran. me3 skips the logos by default, by giving `STEP_BeginLogo` the function of the step
+  after it. So do not rely on these two. `CSRegulationStep` has nothing to do with that.
 
 ## What we tried
 
 | Approach | Result |
 |---|---|
 | Change the table every second (1.0.0) | Works, but the repetition is not needed |
-| Hook `STEP_Idle` | Works, but the step runs in every frame, so the hook had to look for a new table all the time |
-| Start at once, without waiting for the window (`cb09a3b`) | Failed in the game, and was reverted |
-| Wait for the window and 5 seconds, then change the table (1.1.0) | The log of the game shows that the change lasts |
+| Hook `STEP_Idle` for good (`51f62d7`) | Works, but has to look for a new table all the time, which never comes |
+| Look for the table from the start (`cb09a3b`) | Failed in the game, see below |
+| Wait for the window and 5 seconds, then change the table (`53216c7`) | Works, but 5 seconds is a guess |
+| Hook `STEP_Idle`, change the table, and remove the hook (1.1.0) | The change lasts |
 
-The reason for the failure is not confirmed. That version differed in two ways, and with a stand-in for the game, each of them
-alone made it fail:
+`cb09a3b` failed since it used `from_singleton::find::derived_singletons`, which only finds the other kind of singleton.
+`from_singleton::map` finds both, but keeps the result of its first scan, so only call it once the game is set up.
 
-- **It missed a kind of singleton.** The game has `FD4Singleton` and `FD4DerivedSingleton`. `from_singleton::map` finds both,
-  `from_singleton::find::derived_singletons` only the latter. We do not know which kind `CSRegulationManager` is.
-- **It was early.** It may have changed a table that the game then replaced.
-
-`from_singleton::map` also keeps the result of its first scan, so calling it before the game is set up can make it miss
-singletons for good.
-
-## If a hook is ever needed
+## Hooking a step
 
 - The game checks its code for changes (Arxan), according to [dearxan](https://github.com/tremwil/dearxan). Replacing a pointer
   in its data avoids that, and worked in the game.
@@ -53,13 +52,12 @@ singletons for good.
   `STEP_WaitDownload`, `STEP_Applay` (sic), `STEP_Cancel` and `STEP_Finish`.
 - Only hook names with `STEP_`. `THIS_CLASS` and `FD4STEPTEMPLATEBASE_CHILD_CLASS` look like entries, but what they point to
   does not seem to be a function.
-- Commit `51f62d7` has a working hook.
 
 ## Reading memory is slow in Proton
 
 In Proton 9 and 10, `ReadProcessMemory` asks another process even for the game's own memory. Wine 9 took about 0.4 ms for the 7
 reads of one check, too much to do in every frame. Going by its source, Proton 11 reads directly. Writes always take the slow
-way. The mod reads from its own thread, so the game does not wait for it.
+way. The mod does its work on the game's thread, but only once, at launch.
 
 ## Finding out more
 

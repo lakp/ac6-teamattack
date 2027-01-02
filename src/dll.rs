@@ -1,5 +1,6 @@
 //! Entry point, and the thread that does the work.
 
+use crate::hook;
 use crate::log;
 use crate::params::{Error, Table};
 use crate::process::{self, Process};
@@ -41,36 +42,24 @@ fn start(module: usize) {
 
 const INTERVAL: Duration = Duration::from_secs(1);
 
-/// Changes the enemies once the game has loaded them. It loads them once, at launch, and keeps them until it ends.
+/// Changes the enemies as soon as the game has loaded them. It loads them once, at launch, and keeps them until it ends.
 fn run() -> Result<(), Error> {
-    /// What the game needs to set itself up once it has a window.
-    const SETUP: Duration = Duration::from_secs(5);
+    /// The game goes on to this step once it has loaded the tables, and then runs it in every frame.
+    const LOADED: &str = "CSRegulationStep::STEP_Idle";
     /// By then, the enemies should have been changed.
     const PATIENCE: Duration = Duration::from_secs(300);
     let deadline = Instant::now() + PATIENCE;
-    retry(deadline, process::find_window)?;
-    log::debug("the game has a window");
-    sleep(SETUP);
-    retry(deadline, clear)?;
-    // Once more, for what the game was still loading.
-    sleep(INTERVAL);
-    retry(deadline, clear)
-}
-
-/// Tries again for as long as the game is not ready.
-fn retry(deadline: Instant, attempt: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
-    let mut last = None;
-    loop {
-        match attempt() {
-            Err(Error::NotReady(reason)) if Instant::now() < deadline => {
-                if last.replace(reason) != Some(reason) {
-                    log::debug(format_args!("waiting: {reason}"));
-                }
-                sleep(INTERVAL);
-            }
-            result => return result,
+    let step = loop {
+        // The game fills its table of steps when it starts.
+        match process::find_step(LOADED) {
+            Some(step) => break step,
+            None if Instant::now() < deadline => sleep(INTERVAL),
+            None => return Err(Error::NotReady("CSRegulationStep::STEP_Idle was not found in the game")),
         }
-    }
+    };
+    log::debug(format_args!("waiting for {LOADED}"));
+    // SAFETY: this is where the game has its pointer to the function of that step.
+    unsafe { hook::run_once(step, clear, deadline) }
 }
 
 fn clear() -> Result<(), Error> {

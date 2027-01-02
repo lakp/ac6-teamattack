@@ -7,6 +7,7 @@ name = "ac6-teamattack"
 version = "1.1.0"
 dependencies = [
  "from-singleton",
+ "pelite",
  "windows-sys 0.60.2",
 ]
 
